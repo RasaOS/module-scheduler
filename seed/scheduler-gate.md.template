@@ -1,0 +1,152 @@
+# Scheduler-Gate
+
+**This file is yours.** `rasa.module.scheduler` ships the portable
+schedule-generation engine (`.claude/scheduler-rules.md` + the generation
+skills), but it deliberately does not decide the two things that vary per
+project:
+
+1. **What resources exist** — the people / rooms / fields / equipment the
+   engine assigns slots to, and
+2. **Your hard constraints** — the blackout dates, business hours, min-gaps,
+   and capacity limits no generated slot may violate.
+
+This file is where you define both. `/generate-schedule` reads it and
+**hard-stops if the resource model is empty** — an engine with no resources
+to assign has nothing to compute, and inventing your resources is the one
+inference the engine refuses to make.
+
+A generated slot is only valid when it fits an availability window, avoids
+every blackout, and respects every constraint below. The engine emits a
+*proposed* set for you to ratify — it never writes schedule records on its
+own.
+
+---
+
+## Resource model (EDIT THIS — REQUIRED)
+
+> List the things a slot occupies. `/generate-schedule` hard-stops until at
+> least one resource is defined. Give each an id, an eligibility (which
+> slot-types it can serve), a capacity (concurrent occupants; default 1),
+> and its availability windows.
+
+```yaml
+# resources:
+#   - id: coach-walker
+#     kind: person
+#     eligible_for: [training, goalkeeping]
+#     capacity: 1
+#     available:
+#       - Mon-Fri 16:00-20:00
+#       - Sat 09:00-13:00
+#   - id: field-north
+#     kind: field
+#     eligible_for: [training, match]
+#     capacity: 2          # two sessions can share the field
+#     available:
+#       - daily 08:00-21:00
+resources: []
+```
+
+## Hard constraints (EDIT THIS)
+
+> The negatives no generated slot may violate. All optional except that a
+> project with real closures should list its blackouts.
+
+```yaml
+# blackout:                 # dates/ranges no slot may occupy
+#   - 2026-12-24 .. 2027-01-01   # holiday closure
+#   - every Sun                  # no Sunday sessions
+#
+# business_hours: Mon-Sat 08:00-21:00   # global outer bound
+#
+# min_gap:                  # buffer required between slots on a resource
+#   field-north: 30m        # turnaround / travel
+#
+# max_per_window:           # cap slots per resource per window
+#   coach-walker: 6         # no coach does >6 sessions/day
+blackout: []
+```
+
+## Assignment tuning (EDIT THIS — optional)
+
+> Overrides the engine's default assignment behavior (eligibility →
+> least-loaded → never double-book). Leave empty for the defaults.
+
+```yaml
+# stickiness: true          # keep the same resource across a recurrence
+#                           # (same coach all season)
+# tiebreak: earliest-requested   # default; alt: lexicographic-account
+stickiness: false
+```
+
+---
+
+## Examples — delete the ones you don't need
+
+> Pick the block that matches your vertical, paste it above, and tune it.
+
+### Soccer club (fields + coaches)
+
+```yaml
+resources:
+  - id: coach-a
+    kind: person
+    eligible_for: [training, goalkeeping]
+    capacity: 1
+    available: [Tue-Thu 17:00-20:00]
+  - id: field-1
+    kind: field
+    eligible_for: [training, match]
+    capacity: 1
+    available: [daily 08:00-21:00]
+blackout:
+  - 2026-12-24 .. 2027-01-01
+min_gap:
+  field-1: 30m
+stickiness: true            # same coach for a team all season
+```
+
+### Field consulting (consultants + accounts)
+
+```yaml
+resources:
+  - id: consultant-jones
+    kind: person
+    eligible_for: [site-visit, review]
+    capacity: 1
+    available: [Mon-Fri 09:00-17:00]
+blackout:
+  - every Sat
+  - every Sun
+min_gap:
+  consultant-jones: 60m     # travel time between site visits
+```
+
+### Clinic (clinicians + rooms)
+
+```yaml
+resources:
+  - id: clinician-lee
+    kind: person
+    eligible_for: [consult, follow-up]
+    capacity: 1
+    available: [Mon-Fri 08:00-16:00]
+  - id: room-3
+    kind: room
+    eligible_for: [consult, follow-up]
+    capacity: 1
+    available: [Mon-Fri 08:00-18:00]
+business_hours: Mon-Fri 08:00-18:00
+```
+
+---
+
+## Note on co-mounted modules
+
+The engine *produces* slots; it does not store them. Hand the ratified,
+conflict-free set to **`rasa.module.schedule`** — the record sibling that
+owns the live schedule ledger. Every produced slot carries its
+`account: @acct-<slug>` handle through, so the stored schedule joins back to
+the lead/contract/account that motivated it. If **`rasa.module.jobs`** is
+mounted, a periodic "regenerate next month" is a natural `job.toml`. None of
+these are dependencies — the engine runs standalone.

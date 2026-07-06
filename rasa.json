@@ -1,0 +1,81 @@
+{
+  "$schema": "https://rasa-os.github.io/schema/rasa.schema.v1.json",
+  "contract_version": "1.3.0",
+  "name": "rasa.module.scheduler",
+  "version": "0.1.0",
+  "kind": "module",
+  "aliases": [
+    "module-scheduler"
+  ],
+  "description": "Portable schedule-generation engine (availability, durations, resources, recurrence, conflict detection) turning constraints into concrete schedules; a vertical-agnostic computation primitive.",
+  "source": {
+    "repo": "https://github.com/RasaOS/module-scheduler",
+    "branch": "main"
+  },
+  "tier": "Pro",
+  "capabilities": [
+    "scheduler.slot-generation",
+    "scheduler.conflict-detection",
+    "scheduler.recurrence",
+    "scheduler.resource-assignment"
+  ],
+  "permissions": [
+    "fs:read",
+    "fs:write"
+  ],
+  "requires": {
+    "parent_kind": [
+      "domain",
+      "orchestrator"
+    ]
+  },
+  "rasa": {
+    "role": "L1-mountable-capability",
+    "shape_pattern": "toolkit",
+    "note": "The schedule-GENERATION engine — a stateless computation, not a record store. It consumes constraints (availability windows, durations, resources, recurrence rules, blackout/conflict constraints, the account it schedules FOR) and PRODUCES a concrete, conflict-free set of slots/assignments; those produced records live in the sibling rasa.module.schedule, NOT here. Hold the split crisp: schedule = records (a live ledger), scheduler = the generation engine (stateless, no owned record, no ledger). The spine (content/scheduler-rules.md) ships the engine CONTRACT — inputs -> output, the recurrence grammar (one-off/daily/weekly/interval/RRULE-lite, an explicit RFC-5545 subset), the conflict/overlap rules (half-open resource overlap, blackout, optional min-gap + capacity), and the resource-assignment rules (eligibility -> least-loaded -> optional stickiness -> never double-book). The ONE genuinely per-project concern — WHAT resources exist (people/rooms/fields/equipment) and the project's HARD CONSTRAINTS — lives in the project-owned .claude/scheduler-gate.md seam; generation HARD-STOPS if the resource model is unfilled. Account spine: every business-ops module joins on a stable @acct-<slug> handle; scheduler owns no record, so the handle attaches to the entities it schedules for and flows onto every produced slot (invoke 'for @acct-acme'); the module never invents/mutates the account behind the handle (SA-032 engagement-hub primitive, not yet a first-class RasaOS primitive). HONEST SCOPE: scheduler is the ONE genuine portable-engine candidate of the six business-ops modules, but it has ZERO declared pull today. v0.1.0 is a SHELL + engine SPEC only (spine + content/BUILD_PLAN.md + seam template) — NO engine implementation, NO ledger (it is stateless). The engine and the /generate-schedule + /reschedule + /check-conflicts skills are the build phase, gated per BUILD_PLAN.md M-1..M-3 and deliberately held until a real consumer declares the module in requires.elements[] (the module.tasks extract-after-proof precedent; candidates: field-consulting scheduling + rasa.orchestrator.soccer.club scheduling). Whether it graduates to a domain or stays a module is the first consumer's call, not guessed now. Cross-refs to rasa.module.schedule (the record sibling), rasa.module.jobs, rasa.module.leads, and rasa.module.contracts are all SOFT (present-if-mounted); none is a requires.elements[] dependency."
+  },
+  "element": {
+    "description": "Element-owned files mirrored into the install target's .claude/ per canon ELEMENT_CONTRACT.md §7. Refreshed on Element upgrade. The scheduler-gate seam is NOT here — it is project-owned (see seed.files). There is no live ledger: scheduler is a stateless engine; the records it produces live in rasa.module.schedule.",
+    "files": [
+      {
+        "from": "content/scheduler-rules.md",
+        "to": ".claude/scheduler-rules.md",
+        "policy": "file-replace",
+        "note": "The portable engine spine: the inputs -> output contract, the recurrence grammar (RRULE-lite subset), the conflict/overlap + resource-assignment rules, the account spine, and the schedule-vs-scheduler split (records vs engine). Element-owned; refreshed on upgrade. References .claude/scheduler-gate.md for the per-project resource model + hard constraints; it hardcodes neither."
+      },
+      {
+        "from": "content/README.md",
+        "to": "content/README.md",
+        "policy": "opt-in",
+        "note": "Describes what this module ships and how it installs. Fork/author-time doc; not installed into consumer projects."
+      },
+      {
+        "from": "content/BUILD_PLAN.md",
+        "to": "content/BUILD_PLAN.md",
+        "policy": "opt-in",
+        "note": "The v0.1.0 specification + build plan (the engine I/O contract, recurrence grammar, conflict + assignment rules, the scheduler-gate seam, and the deferred engine implementation + /generate-schedule + /reschedule + /check-conflicts skills gated per extract-after-proof). Author-time doc; not installed into consumer projects."
+      }
+    ]
+  },
+  "seed": {
+    "description": "One-time, project-owned files copied at install only (skip-if-exists), per canon ELEMENT_CONTRACT.md §7. These belong to the consuming project after install and are never overwritten on Element upgrade — the project's scheduler-gate adapter seam. Scheduler ships NO live ledger (it is a stateless engine); the slots it produces are stored by rasa.module.schedule.",
+    "files": [
+      {
+        "from": "seed/scheduler-gate.md.template",
+        "to": ".claude/scheduler-gate.md",
+        "policy": "skip-if-exists",
+        "note": "The per-project adapter seam — the ONE thing that varies per vertical: WHAT resources exist (people/rooms/fields/equipment, with eligibility + capacity + availability) and the project's HARD CONSTRAINTS (blackout dates, business hours, min-gaps, per-resource caps). Project-owned; the project fills it. /generate-schedule hard-stops until the resource model is set. Ships with honest defaults + commented examples; placeholder-free per the documented skip-if-exists policy gap."
+      },
+      {
+        "from": "seed/rasa.lock.json.template",
+        "to": ".claude/rasa.lock.json",
+        "policy": "init-only-with-sha",
+        "note": "Stamped with the Element HEAD commit SHA at init time. Lockfile shape per canon Spec §6 (Connection Contract). When co-installed under a parent that also stamps a lockfile, the parent's is authoritative (single-writer-per-path); in the kernel pull model each Element gets its own holding folder, so no collision. Substitutes {{ELEMENT_NAME}}, {{ELEMENT_KIND}}, {{ELEMENT_VERSION}}, {{ELEMENT_REPO}}, {{ELEMENT_BRANCH}}, {{ELEMENT_SHA}}, {{TODAY}} via bin/init."
+      }
+    ]
+  },
+  "scaffold": {
+    "description": "Empty directories created at init by the declarative installer. Scheduler owns no ledger and no scaffolded dirs — the produced records live in rasa.module.schedule.",
+    "directories": []
+  }
+}
